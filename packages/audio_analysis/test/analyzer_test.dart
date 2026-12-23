@@ -107,6 +107,73 @@ void main() {
     });
   }
 
+  test('the beat clock stays on the beat, so that dancers keep time', () {
+    // Kicks at 120 a minute that begin off the clock's own whole beats.
+    final a = AudioAnalyzer()..add(Float32List(2 * 10000));
+    final song = SyntheticSong();
+    final off = <double>[];
+    var beats = 0;
+    for (var i = 0; i < 48000 * 30 ~/ 480; i++) {
+      a.add(song.next(480));
+      if (a.frame.beatNumber == beats) continue;
+      beats = a.frame.beatNumber;
+      if (i > 48000 * 15 ~/ 480) off.add((a.frame.beatClock - a.frame.beatClock.round()).abs());
+    }
+    expect(off.length, greaterThan(20));
+    expect(off.reduce((x, y) => x + y) / off.length, lessThan(0.08));
+  });
+
+  test('a steady tone stands still on the oscilloscope', () {
+    final a = AudioAnalyzer(), tone = sine(217, 2);
+    a.add(Float32List.sublistView(tone, 0, 96000));
+    final before = [...a.frame.left];
+    // Three hops on, where the tone is at another point of its cycle.
+    a.add(Float32List.sublistView(tone, 96000, 96000 + 3 * 2 * AudioAnalyzer.hop));
+    for (var i = 0; i < waveCount; i += 16) {
+      expect(a.frame.left[i], closeTo(before[i], 0.1));
+    }
+  });
+
+  test('bars fall over a moment, neither at once nor for ever', () {
+    final a = AudioAnalyzer()..add(sine(440, 4));
+    final bar = bandOf(440), full = a.frame.bands[bar];
+    expect(full, greaterThan(0.7));
+    a.add(Float32List(2 * 4800)); // 0.1 s
+    expect(a.frame.bands[bar], greaterThan(full * 0.9));
+    a.add(Float32List(2 * 48000)); // 1.1 s
+    expect(a.frame.bands[bar], lessThan(0.05));
+  });
+
+  test('a click does not throw a bar as high as a note does', () {
+    final a = AudioAnalyzer(), tone = sine(3000, 4), bar = bandOf(3000);
+    a.add(tone);
+    final note = a.frame.bands[bar];
+    a
+      ..add(Float32List(2 * 48000 * 2))
+      ..add(Float32List.sublistView(tone, 0, 2 * AudioAnalyzer.hop))
+      ..add(Float32List(2 * AudioAnalyzer.hop));
+    expect(a.frame.bands[bar], inInclusiveRange(0.1 * note, 0.5 * note));
+  });
+
+  test('a long note that fades is one beat', () {
+    final beats = BeatTracker(100);
+    for (var i = 0; i < 300; i++) {
+      beats.add(0);
+    }
+    for (var i = 0; i < 200; i++) {
+      beats.add(1 - i / 200);
+    }
+    expect(beats.beatNumber, 1);
+  });
+
+  test('the needle takes a tenth of a second for two thirds of the way', () {
+    final a = AudioAnalyzer(), tone = sine(440, 2);
+    a.add(Float32List.sublistView(tone, 0, 2 * 4800));
+    final early = a.frame.levelLeft;
+    a.add(Float32List.sublistView(tone, 2 * 4800));
+    expect(early / a.frame.levelLeft, closeTo(0.63, 0.06));
+  });
+
   for (final odd in [double.nan, double.infinity, -1e30]) {
     test('one sample of $odd is forgotten within seconds', () {
       final a = AudioAnalyzer(), song = SyntheticSong(), untouched = AudioAnalyzer();
