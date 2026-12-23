@@ -79,6 +79,12 @@ jobs:
             exit 1
           fi
 
+      # Before the key is there: a broken build, or a scene that flashes, must
+      # not be signed and published. The scenes need no graphics card, as
+      # Flutter's test runner brings a software renderer.
+      - name: make test
+        run: make test
+
       - name: Restore the release key
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}

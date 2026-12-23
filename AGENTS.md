@@ -63,7 +63,8 @@ has the common part.
 2. Write `CHANGELOG.md` and
    `fastlane/metadata/android/en-US/changelogs/default.txt` (at most 500
    characters).
-3. Commit and push to `main`, then push the tag `vX.Y.Z` or start the Release
+3. `make test` must pass; the Release workflow runs it too, before it signs.
+4. Commit and push to `main`, then push the tag `vX.Y.Z` or start the Release
    workflow with that tag. It attaches `foorier-vX.Y.Z-<abi>.apk` to the release.
 
 Secrets of the workflow: `ANDROID_KEYSTORE`, `ANDROID_KEY_ALIAS`,
