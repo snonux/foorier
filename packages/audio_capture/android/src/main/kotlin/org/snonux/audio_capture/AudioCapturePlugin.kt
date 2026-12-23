@@ -22,7 +22,8 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Starts and stops the capture, asking for what Android requires on the way:
  * the microphone permission, and for playback capture the screen-capture
- * consent. The consent is kept while the app runs, so pausing does not ask again.
+ * consent. The consent is kept over a pause, so coming back does not ask again, and
+ * given back when another source is chosen.
  */
 class AudioCapturePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
@@ -70,6 +71,11 @@ class AudioCapturePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCal
             "start" -> start(call.argument<String>("source") == "microphone", result)
             "stop" -> {
                 stopRecorder()
+                result.success(null)
+            }
+            "release" -> {
+                stopRecorder()
+                releaseProjection()
                 result.success(null)
             }
             else -> result.notImplemented()

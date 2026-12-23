@@ -46,8 +46,9 @@ class AudioEngine {
     device.value = null;
     _song = source == SoundSource.demo ? SyntheticSong() : null;
     if (source == SoundSource.demo) {
-      await _capture.stop();
+      _starting = false; // Of an earlier start, which no longer counts.
       _running = true;
+      await _capture.release();
       return;
     }
     _events ??= _capture.events.listen(_onEvent, onError: (Object e) => problem.value = 'Sound capture failed: $e');
@@ -74,9 +75,10 @@ class AudioEngine {
     _ => '${source.label} is not available: ${e.message}',
   };
 
+  /// Pauses: on Android the consent is kept for coming back.
   Future<void> stop() async {
     _request++;
-    _running = false;
+    _starting = _running = false;
     await _capture.stop();
   }
 

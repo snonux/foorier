@@ -81,6 +81,10 @@ class AudioCapture {
   /// without asking again.
   Future<void> stop() => _methods.invokeMethod<void>('stop');
 
+  /// Stops, and gives back Android's consent with its notification: for when
+  /// another source is chosen, rather than the app being out of sight.
+  Future<void> release() => _methods.invokeMethod<void>('release');
+
   static CaptureEvent _decode(Object? event) => switch (event) {
     final Float32List samples => CapturedAudio(samples),
     {'device': final String device, 'output': final bool output} => CaptureConnected(device, isOutput: output),

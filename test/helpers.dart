@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_capture/audio_capture.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,8 +40,12 @@ class FakeCapture extends AudioCapture {
   /// Set to keep Android's questions open until it completes.
   Future<void>? questions;
 
+  /// What the native side would report; add to it to play that side.
+  final StreamController<CaptureEvent> reports = StreamController.broadcast(sync: true);
+  int stopped = 0, released = 0;
+
   @override
-  Stream<CaptureEvent> get events => const Stream.empty();
+  Stream<CaptureEvent> get events => reports.stream;
   @override
   Future<void> start(CaptureSource source, {String? target}) async {
     started.add(source);
@@ -48,7 +54,9 @@ class FakeCapture extends AudioCapture {
   }
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async => stopped++;
+  @override
+  Future<void> release() async => released++;
 }
 
 class TestApp {

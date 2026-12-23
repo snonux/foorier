@@ -96,7 +96,8 @@ void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer user_data) {
   g_autoptr(FlMethodResponse) response = nullptr;
   if (strcmp(method, "start") == 0) {
     response = start_capture(self, fl_method_call_get_args(call));
-  } else if (strcmp(method, "stop") == 0) {
+  } else if (strcmp(method, "stop") == 0 || strcmp(method, "release") == 0) {
+    // There is no consent to give back here, so both are the same.
     stop_capture(self);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
