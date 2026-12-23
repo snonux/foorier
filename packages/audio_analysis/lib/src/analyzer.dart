@@ -52,7 +52,7 @@ class AudioAnalyzer {
   /// Adds interleaved left/right samples in -1..1.
   void add(Float32List stereo) {
     for (var i = 0; i + 1 < stereo.length; i += 2) {
-      final l = stereo[i], r = stereo[i + 1];
+      final l = _sane(stereo[i]), r = _sane(stereo[i + 1]);
       _left[_head] = l;
       _right[_head] = r;
       _mono[_head] = (l + r) * 0.5;
@@ -62,6 +62,14 @@ class AudioAnalyzer {
         _analyseHop();
       }
     }
+  }
+
+  /// Players can send anything, NaN too, and the averages kept here would never
+  /// get rid of it. Beyond full scale a sound card clips as well.
+  static double _sane(double sample) {
+    if (sample.isNaN) return 0;
+    if (sample > 1) return 1;
+    return sample < -1 ? -1 : sample;
   }
 
   /// Tells the analyzer that [seconds] passed without any sound arriving, so

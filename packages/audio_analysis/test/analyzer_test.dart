@@ -107,6 +107,24 @@ void main() {
     });
   }
 
+  for (final odd in [double.nan, double.infinity, -1e30]) {
+    test('one sample of $odd is forgotten within seconds', () {
+      final a = AudioAnalyzer(), song = SyntheticSong(), untouched = AudioAnalyzer();
+      a.add(song.next(48000));
+      a.add(song.next(512)..[100] = odd);
+      final rest = song.next(48000 * 10);
+      a.add(rest);
+      untouched.add(rest);
+      final f = a.frame;
+      for (final v in [...f.bands, ...f.peaks, ...f.left, f.level, f.bass, f.midSlow, f.pulse, f.beatClock]) {
+        expect(v.isFinite, isTrue);
+      }
+      expect(f.midSlow, closeTo(untouched.frame.midSlow, 0.3));
+      expect(f.bands.reduce(math.max), greaterThan(0.2));
+      expect(f.beatNumber, greaterThan(12));
+    });
+  }
+
   test('the pulse never fires more than twice and a half a second', () {
     // 10 clicks a second, far faster than the limit.
     final a = AudioAnalyzer(), clicks = Float32List(48000 * 2 * 10);
