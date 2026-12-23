@@ -10,7 +10,7 @@ plugins {
 // keep its settings, when they are signed with the
 // same key, so the keystore lives outside the repository and must be
 // backed up. `make keystore` creates it and writes android/key.properties
-// (gitignored) pointing at it; see the README.
+// (gitignored) pointing at it; see AGENTS.md, "Releases".
 val keyProperties =
     Properties().apply {
         val f = rootProject.file("key.properties")

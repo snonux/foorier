@@ -14,7 +14,7 @@ import 'scene.dart';
 import 'scene_renderer.dart';
 import 'visual_inputs.dart';
 
-/// What the view measured lately, for `--probe` and the help.
+/// What the view measured lately, for `--probe`.
 class RenderStats {
   double fps = 0, scale = 1;
 
