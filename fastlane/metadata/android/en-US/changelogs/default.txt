@@ -1,0 +1,4 @@
+The first version:
+* 19 classic visualizations and 7 sceneries to glide through.
+* Listens to what the phone plays (Android 10 and later) or to the microphone.
+* Gallery with live previews, eight sets of colours, random mixes with undo.

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.snonux.foorier.testplayer">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+    <application android:label="Foorier test player" android:allowAudioPlaybackCapture="true">
+        <activity android:name=".Player" android:exported="true" />
+    </application>
+</manifest>

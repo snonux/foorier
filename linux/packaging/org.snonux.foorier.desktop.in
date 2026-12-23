@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Foorier
+GenericName=Music Visualizer
+Comment=Pictures that move with whatever music is playing
+Exec=@EXEC@
+TryExec=@TRYEXEC@
+Icon=org.snonux.foorier
+Terminal=false
+StartupWMClass=org.snonux.foorier
+Categories=AudioVideo;Audio;
+Keywords=music;visualizer;visualiser;spectrum;equalizer;oscilloscope;

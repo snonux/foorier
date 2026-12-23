@@ -1,0 +1,57 @@
+name: foorier
+description: A full-screen music visualizer for Linux and Android.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.4
+
+workspace:
+  - packages/audio_analysis
+  - packages/audio_capture
+
+dependencies:
+  flutter:
+    sdk: flutter
+  audio_analysis: any
+  audio_capture: any
+  flutter_riverpod: ^3.4.3
+  path: ^1.9.1
+  path_provider: ^2.1.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/previews/
+  # Every file here is a scene's; common.glsl is included by all of them.
+  shaders:
+    - shaders/bars.frag
+    - shaders/blobs.frag
+    - shaders/chroma.frag
+    - shaders/circle.frag
+    - shaders/city.frag
+    - shaders/curve.frag
+    - shaders/disco.frag
+    - shaders/flow.frag
+    - shaders/fractal.frag
+    - shaders/kaleido.frag
+    - shaders/led.frag
+    - shaders/levels.frag
+    - shaders/mine.frag
+    - shaders/mirror.frag
+    - shaders/mountains.frag
+    - shaders/phosphor.frag
+    - shaders/planet.frag
+    - shaders/plasma.frag
+    - shaders/ring.frag
+    - shaders/scope.frag
+    - shaders/shapes.frag
+    - shaders/space.frag
+    - shaders/spectrogram.frag
+    - shaders/vu.frag
+    - shaders/waterfall.frag

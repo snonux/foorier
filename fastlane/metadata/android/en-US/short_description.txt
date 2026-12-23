@@ -1,0 +1,1 @@
+Full-screen visualizer for whatever music is playing

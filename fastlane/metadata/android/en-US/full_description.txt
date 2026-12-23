@@ -1,0 +1,12 @@
+Foorier fills the screen with pictures that move with your music. It is not a player: it listens to whatever is playing already, in another app or in the room.
+
+* 19 classic visualizations: bars, ring, LED matrix, oscilloscopes, spectrogram, waterfall, VU meters, note wheel, kaleidoscope, plasma and more.
+* 7 sceneries to glide through: mountains, city, mine tunnels, space, planet, fractal, and a disco where low-poly people dance to your music.
+* Finds the beat, and changes scenes on it.
+* A gallery with a live preview of each scene, eight sets of colours, and a surprise button with undo.
+* Works by touch and from a keyboard.
+* Limits flashing, and has a reduced motion setting. This lowers the risk for people with photosensitive epilepsy but is no guarantee.
+
+Nothing is recorded, and nothing leaves your phone: the app has no network permission.
+
+Hearing the music of other apps needs Android 10 or later. Android then asks for the microphone and for permission to record the screen, since it has none for sound alone; Foorier takes only the sound. Some music apps do not let other apps hear them. The microphone always works.
