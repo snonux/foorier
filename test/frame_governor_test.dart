@@ -43,6 +43,30 @@ void main() {
     expect(g.scale, 1);
   });
 
+  test('each screen is served at its own rate, up to about 60 a second', () {
+    for (final (rate, gap) in [
+      (60, 60),
+      (59.94, 59.94),
+      (90, 90),
+      (120, 60),
+      (144, 72),
+      (50, 50),
+      (48, 48),
+      (40, 40),
+    ]) {
+      expect(frameGap(rate.toDouble()), closeTo(1 / gap, 1e-6), reason: '$rate Hz');
+    }
+    expect(frameGap(0), 1 / 60, reason: 'unknown');
+  });
+
+  test('a 48 Hz screen keeps its sharpness', () {
+    final g = FrameGovernor();
+    for (var i = 0; i < 48 * 60; i++) {
+      g.frame(1 / 48, frameGap(48));
+      expect(g.scale, 1);
+    }
+  });
+
   test('compiling at the start of a scene does not count', () {
     final g = FrameGovernor()..begin();
     for (var i = 0; i < 6; i++) {

@@ -1,3 +1,12 @@
+/// The seconds between frames to aim for on a screen of [refreshRate] Hz.
+/// Screens of 120 Hz and more are drawn at half or less: twice the power would
+/// hardly show. Laptops saving power go down to 48 or 40 Hz; anything far below
+/// is no real rate but a display that does not tell.
+double frameGap(double refreshRate) {
+  if (refreshRate < 20) return 1 / 60;
+  return refreshRate < 110 ? 1 / refreshRate : (refreshRate / 60).floor() / refreshRate;
+}
+
 /// Keeps the picture smooth by drawing fewer pixels when the device is too slow
 /// and more again when it has room. Works from the time between frames, the one
 /// thing that shows a slow GPU on every platform.

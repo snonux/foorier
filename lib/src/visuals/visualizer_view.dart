@@ -70,13 +70,7 @@ class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTick
     super.dispose();
   }
 
-  /// The gap between frames to aim for. Screens of 120 Hz and more are drawn
-  /// at half or less: twice the power would hardly show.
-  double get _wantedGap {
-    final rate = View.of(context).display.refreshRate;
-    if (rate < 50) return 1 / 60;
-    return rate < 110 ? 1 / rate : (rate / 60).floor() / rate;
-  }
+  double get _wantedGap => frameGap(View.of(context).display.refreshRate);
 
   void _tick(Duration elapsed) {
     if (!ref.read(windowProvider).canDraw) return;
