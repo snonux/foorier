@@ -35,9 +35,10 @@ class VisualizerView extends ConsumerStatefulWidget {
 class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTickerProviderStateMixin {
   static const double _fadeSeconds = 0.7;
 
-  /// More pixels than this cost a lot and show little. The sceneries move all
-  /// over; the classics have fine lines, are cheap, and may be sharper.
-  static double _longestSide(Scene scene) => scene.group == SceneGroup.sceneries ? 1920 : 2560;
+  /// The longest side drawn, in pixels. Laptop graphics cannot fill 2560x1600
+  /// sixty times a second even for plain bars: such a scene began with a
+  /// stutter and ended up near this size anyway.
+  static const double _longestSide = 1920;
 
   final VisualInputs _inputs = VisualInputs();
   final _Picture _picture = _Picture();
@@ -138,7 +139,7 @@ class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTick
 
   ui.Size _sizeFor(Scene scene) {
     final full = (context.size ?? const ui.Size(1, 1)) * View.of(context).devicePixelRatio;
-    final limit = math.min(1.0, _longestSide(scene) / math.max(full.longestSide, 1));
+    final limit = math.min(1.0, _longestSide / math.max(full.longestSide, 1));
     final scale = _governor(scene).scale * limit;
     return ui.Size(
       math.max(2, (full.width * scale).roundToDouble()),
