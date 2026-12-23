@@ -34,6 +34,18 @@ void main() {
     expect(odd.auto, AutoMode.off);
   });
 
+  test('a value of the wrong kind gives the default, whichever it is', () {
+    final defaults = VisualizerState.fromJson({}).toJson();
+    for (final key in defaults.keys) {
+      for (final wrong in <Object?>[null, 5, 'x', true, <Object?>[], <String, Object?>{}]) {
+        if (wrong.runtimeType == defaults[key].runtimeType || (wrong is Map && key == 'looks')) continue;
+        if (wrong is num && defaults[key] is num) continue;
+        if (wrong is bool && defaults[key] is bool) continue;
+        expect(VisualizerState.fromJson({key: wrong}).toJson(), defaults, reason: '$key: $wrong');
+      }
+    }
+  });
+
   test('every scene has its shader and preview in the app', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     for (final scene in scenes) {

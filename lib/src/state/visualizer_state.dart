@@ -50,7 +50,7 @@ class VisualizerState {
   });
 
   /// Anything missing or odd in the file falls back to its default.
-  factory VisualizerState.fromJson(Map<String, Object?> json, {bool fullscreen = false}) {
+  factory VisualizerState.fromJson(Map<String, Object?> json) {
     final looks = json['looks'];
     double number(String key, double otherwise, double low, double high) => switch (json[key]) {
       final num v => v.toDouble().clamp(low, high),
@@ -58,7 +58,10 @@ class VisualizerState {
     };
     final palette = palettes.indexWhere((p) => p.name == json['palette']);
     return VisualizerState(
-      scene: sceneIndexOf(json['scene'] as String?),
+      scene: switch (json['scene']) {
+        final String id => sceneIndexOf(id),
+        _ => 0,
+      },
       palette: palette < 0 ? 0 : palette,
       looks: {
         if (looks is Map<String, Object?>)
@@ -69,7 +72,7 @@ class VisualizerState {
       auto: AutoMode.values.asNameMap()[json['auto']] ?? AutoMode.off,
       autoSeconds: number('autoSeconds', 30, 10, 300).round(),
       reducedMotion: json['reducedMotion'] == true,
-      fullscreen: json['fullscreen'] is bool ? json['fullscreen']! as bool : fullscreen,
+      fullscreen: json['fullscreen'] == true,
       source: SoundSource.values.asNameMap()[json['source']] ?? SoundSource.system,
     );
   }
