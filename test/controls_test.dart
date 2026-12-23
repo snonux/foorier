@@ -1,16 +1,18 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show AppExitResponse, PointerDeviceKind;
 
 import 'package:audio_analysis/audio_analysis.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:foorier/src/audio/sound_source.dart';
 import 'package:foorier/src/input/keymap.dart';
 import 'package:foorier/src/state/providers.dart';
 import 'package:foorier/src/state/visualizer_controller.dart';
 import 'package:foorier/src/state/visualizer_state.dart';
 import 'package:foorier/src/ui/gallery_panel.dart';
 import 'package:foorier/src/ui/menu_panel.dart';
+import 'package:foorier/src/visuals/palette.dart';
 import 'package:foorier/src/visuals/scene.dart';
 
 import 'helpers.dart';
@@ -189,6 +191,78 @@ void main() {
     answered.complete();
     await tester.pump();
     expect(state().fullscreen, true);
+    await settle(tester);
+  });
+
+  Future<void> lifecycle(WidgetTester tester, List<AppLifecycleState> states) async {
+    states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    await tester.pump();
+  }
+
+  const leave = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+  const comeBack = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
+
+  testWidgets("Android's back on the first question looks around instead of leaving silence", (tester) async {
+    await open(tester);
+    controller().open(Panel.welcome);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(state().panel, Panel.none);
+    expect(state().source, SoundSource.demo);
+    expect(app.engine.running, true);
+    await settle(tester);
+  });
+
+  testWidgets('back closes any other panel', (tester) async {
+    await open(tester);
+    for (final panel in [Panel.menu, Panel.gallery, Panel.help]) {
+      controller().open(panel);
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(state().panel, Panel.none);
+    }
+    expect(state().source, SoundSource.system);
+    await settle(tester);
+  });
+
+  testWidgets('leaving at the first question asks it again next time', (tester) async {
+    await open(tester);
+    controller().open(Panel.welcome);
+    await tester.pump();
+    await lifecycle(tester, leave);
+    expect(app.store.saved, isEmpty, reason: 'saved settings mean that this is not the first start');
+    await lifecycle(tester, comeBack);
+    expect(state().panel, Panel.welcome);
+    await tester.tap(find.text('Just look around'));
+    await tester.pump();
+    await lifecycle(tester, leave);
+    expect(app.store.saved, isNotEmpty);
+    await lifecycle(tester, comeBack);
+    await settle(tester);
+  });
+
+  testWidgets('closing the window right after a change keeps it', (tester) async {
+    await open(tester);
+    await type(tester, 'c');
+    expect(app.store.saved, isEmpty, reason: 'saved only a moment later');
+    expect(await tester.binding.handleRequestAppExit(), AppExitResponse.exit);
+    expect(app.store.saved.single['palette'], palettes[1].name);
+    await settle(tester);
+  });
+
+  testWidgets('choosing another picture ends a freeze', (tester) async {
+    await open(tester);
+    for (final keys in ['l', 'r', 'u', 'c']) {
+      await key(tester, LogicalKeyboardKey.space);
+      expect(state().frozen, true);
+      await type(tester, keys);
+      expect(state().frozen, false, reason: '$keys would name what is not shown');
+    }
+    await key(tester, LogicalKeyboardKey.space);
+    await type(tester, 'k');
+    expect(state().frozen, true, reason: 'sensitivity is no other picture');
     await settle(tester);
   });
 

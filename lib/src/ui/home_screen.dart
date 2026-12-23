@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -39,7 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow, onDetach: _onHide);
+    _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow, onDetach: _onHide, onExitRequested: _onExit);
   }
 
   @override
@@ -50,11 +51,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
+  /// Not while the first question is open: a settings file means that it has been
+  /// answered, and the next start would go straight to Android's own questions.
+  Future<void> _save() async {
+    if (ref.read(visualizerProvider).panel != Panel.welcome) await _controller.saveNow();
+  }
+
+  /// The window is being closed. Changes are saved a moment late, and this one
+  /// may still be waiting.
+  Future<AppExitResponse> _onExit() async {
+    await _save();
+    return AppExitResponse.exit;
+  }
+
   /// Out of sight, nothing listens and (as Flutter stops its frames) nothing is
   /// drawn. Android's own questions hide the app too; those do not count.
   void _onHide() {
     final engine = ref.read(audioEngineProvider);
-    unawaited(_controller.saveNow());
+    unawaited(_save());
     if (!engine.starting && engine.running) unawaited(engine.stop());
   }
 
@@ -100,9 +114,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final panel = ref.watch(visualizerProvider.select((s) => s.panel));
     return PopScope(
-      // Android's back closes a panel first, then leaves the app.
+      // Android's back is a panel's Esc, so that the first question gets an
+      // answer; without a panel it leaves the app.
       canPop: panel == Panel.none,
-      onPopInvokedWithResult: (popped, _) => popped ? null : _controller.closePanel(),
+      onPopInvokedWithResult: (popped, _) => popped ? null : _panel.currentState?.onKey('Esc'),
       child: Focus(
         focusNode: _focus,
         autofocus: true,

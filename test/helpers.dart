@@ -21,6 +21,16 @@ class FakeWindow extends AppWindow {
   Future<void> quit() async => quitted = true;
 }
 
+/// Remembers in memory what was saved, for tests of when that happens.
+class RecordingStore extends SettingsStore {
+  RecordingStore() : super.inMemory();
+
+  final List<Map<String, Object?>> saved = [];
+
+  @override
+  Future<void> save(Map<String, Object?> json) async => saved.add(json);
+}
+
 class FakeCapture extends AudioCapture {
   final List<CaptureSource> started = [];
   CaptureException? refusal;
@@ -48,10 +58,11 @@ class TestApp {
 
   final window = FakeWindow();
   final capture = FakeCapture();
+  final store = RecordingStore();
   late final engine = AudioEngine(capture: capture);
   late final container = ProviderContainer(
     overrides: [
-      settingsStoreProvider.overrideWithValue(SettingsStore.inMemory()),
+      settingsStoreProvider.overrideWithValue(store),
       audioEngineProvider.overrideWithValue(engine),
       windowProvider.overrideWithValue(window),
     ],

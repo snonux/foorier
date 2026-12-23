@@ -23,14 +23,16 @@ class VisualizerController extends Notifier<VisualizerState> {
 
   @override
   VisualizerState build() {
-    ref.onDispose(() {
-      // Closing within the delay must not lose the last change.
-      if (_saving?.isActive ?? false) _saving!.cancel();
-    });
+    // Whoever ends the app calls saveNow() first; see home_screen.dart.
+    ref.onDispose(() => _saving?.cancel());
     return VisualizerState.fromJson(ref.read(settingsStoreProvider).load());
   }
 
   void _say(String text) => ref.read(noticeProvider.notifier).show(text);
+
+  /// Shows another picture. That ends a freeze: the label would otherwise name a
+  /// scene or colours that are not on screen.
+  void _show(VisualizerState next) => _set(next.copyWith(frozen: false));
 
   void _set(VisualizerState next) {
     state = next;
@@ -48,7 +50,7 @@ class VisualizerController extends Notifier<VisualizerState> {
   void showScene(int index, {bool announce = true}) {
     final next = index % scenes.length;
     _sceneAge = 0;
-    _set(state.copyWith(scene: next, turn: state.turn + 1));
+    _show(state.copyWith(scene: next, turn: state.turn + 1));
     if (announce) _say(scenes[next].name);
   }
 
@@ -64,11 +66,11 @@ class VisualizerController extends Notifier<VisualizerState> {
 
   void nextPalette([int step = 1]) {
     final next = (state.palette + step) % palettes.length;
-    _set(state.copyWith(palette: next));
+    _show(state.copyWith(palette: next));
     _say(palettes[next].name);
   }
 
-  void setLook(Look look) => _set(state.copyWith(looks: {...state.looks, state.currentScene.id: look}));
+  void setLook(Look look) => _show(state.copyWith(looks: {...state.looks, state.currentScene.id: look}));
 
   void changeSensitivity(int steps) {
     // Equal steps to the eye: each is a fifth more or less.
@@ -103,7 +105,7 @@ class VisualizerController extends Notifier<VisualizerState> {
 
   void _apply(Mix mix, List<Mix> history) {
     _sceneAge = 0;
-    _set(
+    _show(
       state.copyWith(
         scene: mix.scene,
         palette: mix.palette,
