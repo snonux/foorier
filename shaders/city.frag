@@ -6,11 +6,9 @@ vec2 tower(vec2 cell) {
   // Height, and which part of the spectrum lives there.
   float h = hash2(cell + uSeed * 31.0);
   float share = fract(h * 7.3);
-  float v = band(share);
-  float tall = 0.7 + 2.0 * h + 2.6 * v * (0.4 + h);
-  // Keep the avenue the camera follows free.
-  return vec2(abs(cell.x + 0.5) < 1.0 ? 0.0 : tall, share);
+  return vec2(0.7 + 2.0 * h + 2.6 * band(share) * (0.4 + h), share);
 }
+const float TALLEST = 6.35; // What tower() can reach.
 
 void main() {
   vec2 p = centred();
@@ -19,8 +17,9 @@ void main() {
   vec3 ro = vec3(0.45 * sin(uFlight * 0.23), 1.25 + 0.45 * sin(uFlight * 0.09), uFlight * 1.6);
   vec3 rd = normalize(vec3(p.x + bank, p.y - 0.08, 1.35));
   vec3 night = mix(uLow.rgb * 0.42 + uMid.rgb * 0.12, uDark.rgb * 0.45, smoothstep(-0.05, 0.5, rd.y));
-  vec3 colour = night;
-  colour += stars(rd, 30.0) * 0.8 * smoothstep(0.1, 0.4, rd.y);
+  float floorT = rd.y < 0.0 ? -ro.y / rd.y : 1e5;
+  // Past this the ray is under the street, above every roof, or lost in the haze.
+  float reach = min(30.0, rd.y < 0.0 ? floorT : (TALLEST - ro.y) / max(rd.y, 1e-5));
 
   // Walk the ground grid cell by cell: exact, and far cheaper than marching.
   vec2 cell = floor(ro.xz), dir = sign(rd.xz + 1e-5), inv = 1.0 / (abs(rd.xz) + 1e-5);
@@ -31,8 +30,9 @@ void main() {
   vec2 info = vec2(0.0);
   vec3 normal = vec3(0.0);
   for (int i = 0; i < 46; i++) {
-    info = tower(cell);
-    if (info.x > 0.0) {
+    // Keep the avenue the camera follows free.
+    if (abs(cell.x + 0.5) > 1.0) {
+      info = tower(cell);
       // A box inside the cell, with a gap for the side streets.
       vec3 lo = vec3(cell.x + 0.12, 0.0, cell.y + 0.12), hi = vec3(cell.x + 0.88, info.x, cell.y + 0.88);
       vec3 a = (lo - ro) / rd, b = (hi - ro) / rd;
@@ -48,12 +48,12 @@ void main() {
     t = min(next.x, next.y);
     next += side * inv;
     cell += side * dir;
-    if (t > 30.0) break;
+    if (t > reach) break;
   }
-  float floorT = rd.y < 0.0 ? -ro.y / rd.y : 1e5;
-  vec3 hue = pal(info.y);
-  float v = band(info.y);
+  vec3 colour;
   if (found >= 0.0 && found < floorT) {
+    vec3 hue = pal(info.y);
+    float v = band(info.y);
     vec3 q = ro + rd * found;
     if (normal.y > 0.5) {
       colour = hue * (0.10 + 0.25 * v);
@@ -89,6 +89,9 @@ void main() {
     float ahead = q.z - ro.z;
     street += uMid.rgb * uPulse * 0.4 * exp(-abs(ahead - (1.0 - uPulse) * 12.0) * 1.2) * exp(-abs(q.x) * 0.8);
     colour = mix(street, night, 1.0 - exp(-floorT * 0.085));
+  } else {
+    colour = night;
+    if (rd.y > 0.1) colour += stars(rd, 30.0) * 0.8 * smoothstep(0.1, 0.4, rd.y);
   }
   show(colour);
 }

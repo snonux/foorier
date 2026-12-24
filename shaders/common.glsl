@@ -59,7 +59,8 @@ float waveMono(float x) { return 0.5 * (wave(x, 1.0) + wave(x, 2.0)); }
 // The waveform as a closed loop, for x = 0..1 around a circle: the last quarter
 // blends into the stretch just before the start, so both ends meet.
 float waveLoop(float x) {
-  return mix(waveMono(0.2 + 0.8 * x), waveMono(0.8 * x - 0.6), smoothstep(0.75, 1.0, x));
+  float w = waveMono(0.2 + 0.8 * x);
+  return x > 0.75 ? mix(w, waveMono(0.8 * x - 0.6), smoothstep(0.75, 1.0, x)) : w;
 }
 
 // The spectrum `age` rows ago.
@@ -77,11 +78,21 @@ float hash2(vec2 p) {
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
+// hash2() at the corners of a cell: p, one to the right, one up, and both. The
+// corners share their coordinates, so this costs far less than four calls, and
+// noise is where the sceneries spend most of their time.
+vec4 hashCorners(vec2 p) {
+  vec4 q = fract(vec4(p.x, p.x + 1.0, p.y, p.y + 1.0) * 0.1031);
+  vec4 a = q.xyxy, b = q.zzww;
+  vec4 d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33);
+  return fract((a + b + 2.0 * d) * (a + d));
+}
 float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
+  vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
-             mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+  vec4 h = hashCorners(floor(p));
+  vec2 across = mix(h.xz, h.yw, f.x);
+  return mix(across.x, across.y, f.y);
 }
 float fbm(vec2 p) {
   float sum = 0.0, amp = 0.5;
@@ -95,12 +106,10 @@ float fbm(vec2 p) {
 float noise3(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  vec2 a = i.xy + i.z * vec2(37.0, 17.0), b = a + vec2(37.0, 17.0);
-  float lo = mix(mix(hash2(a), hash2(a + vec2(1.0, 0.0)), f.x),
-                 mix(hash2(a + vec2(0.0, 1.0)), hash2(a + vec2(1.0, 1.0)), f.x), f.y);
-  float hi = mix(mix(hash2(b), hash2(b + vec2(1.0, 0.0)), f.x),
-                 mix(hash2(b + vec2(0.0, 1.0)), hash2(b + vec2(1.0, 1.0)), f.x), f.y);
-  return mix(lo, hi, f.z);
+  vec2 a = i.xy + i.z * vec2(37.0, 17.0);
+  vec4 h = mix(hashCorners(a), hashCorners(a + vec2(37.0, 17.0)), f.z);
+  vec2 across = mix(h.xz, h.yw, f.x);
+  return mix(across.x, across.y, f.y);
 }
 mat2 rot(float a) {
   float c = cos(a), s = sin(a);
@@ -111,8 +120,9 @@ mat2 rot(float a) {
 float stars(vec3 rd, float size) {
   vec2 q = rd.xy / max(rd.z, 0.2) * size, cell = floor(q);
   float h = hash2(cell);
+  if (h < 0.93) return 0.0; // Most cells are empty.
   vec2 at = fract(q) - 0.5 - 0.3 * (vec2(hash2(cell + 7.0), hash2(cell + 13.0)) * 2.0 - 1.0);
-  return step(0.93, h) * smoothstep(0.13, 0.02, length(at)) * (0.35 + 0.65 * band(fract(h * 97.0)));
+  return smoothstep(0.13, 0.02, length(at)) * (0.35 + 0.65 * band(fract(h * 97.0)));
 }
 
 // 0..1 across the screen, y up.

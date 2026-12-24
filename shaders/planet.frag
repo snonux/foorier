@@ -22,19 +22,21 @@ void main() {
   float radius = 2.25;
 
   vec3 colour = uDark.rgb * 0.16;
-  colour += stars(rd, 26.0) + 0.5 * stars(rd, 55.0);
-  colour += uHigh.rgb * 0.02 / (length(rd - sun * vec3(1.0, 1.0, -1.0)) + 0.05);
-
   // A moon.
   vec3 mc = vec3(-1.5 + 0.4 * sin(uFlight * 0.02), 1.15, 4.4);
   float mb = dot(mc, rd), mh = dot(mc, mc) - mb * mb, mr = 0.42;
-  if (mh < mr * mr) {
+  float b = dot(c, rd), h = dot(c, c) - b * b, miss = sqrt(h) - radius;
+  if (miss < 0.0) {
+    // The planet hides whatever is behind it.
+  } else if (mh < mr * mr) {
     vec3 n = normalize(rd * (mb - sqrt(mr * mr - mh)) - mc);
     float crater = noise3(n * 6.0 + world);
     colour = mix(uLow.rgb, vec3(0.6), 0.6) * (0.03 + max(dot(n, sun), 0.0)) * (0.55 + 0.6 * crater);
+  } else {
+    colour += stars(rd, 26.0) + 0.5 * stars(rd, 55.0);
+    colour += uHigh.rgb * 0.02 / (length(rd - sun * vec3(1.0, 1.0, -1.0)) + 0.05);
   }
 
-  float b = dot(c, rd), h = dot(c, c) - b * b, miss = sqrt(h) - radius;
   if (miss < 0.0) {
     float t = b - sqrt(radius * radius - h);
     vec3 n = normalize(rd * t - c);
@@ -43,9 +45,10 @@ void main() {
     q.yz *= rot(-uFlight * 0.05);
     q.xy *= rot(world);
     vec3 at = q * mix(1.8, 4.2, uDetail) + world * 3.7;
-    float height = land(at + 0.5 * noise3(at * 0.7));
+    at += 0.5 * noise3(at * 0.7);
+    float height = land(at);
     float e = 0.03;
-    float slope = land(at + sun * e + 0.5 * noise3(at * 0.7)) - height;
+    float slope = land(at + sun * e) - height;
     float day = dot(n, sun), light = smoothstep(-0.12, 0.45, day);
     float sea = smoothstep(0.50, 0.485, height);
     vec3 water = mix(uDark.rgb, uLow.rgb, 0.55) * 0.55;
@@ -57,15 +60,18 @@ void main() {
     ground = mix(ground, vec3(0.9), cloud * 0.75);
     vec3 lit = ground * (0.015 + 1.05 * light);
     // Cities on the night side twinkle with the spectrum.
-    vec3 g = q * 62.0;
-    float busy = smoothstep(0.45, 0.65, noise3(q * 9.0));
-    float town = step(0.55, noise3(floor(g) * 0.73)) * busy * (1.0 - sea) * smoothstep(0.62, 0.25, length(fract(g) - 0.5));
-    float share = noise3(floor(g * 0.2) * 1.7 + 3.0);
-    lit += pal(share) * town * (1.0 - light) * (1.0 - cloud) * (0.15 + 1.4 * band(share));
+    float dark = (1.0 - sea) * (1.0 - light) * (1.0 - cloud);
+    if (dark > 0.0) {
+      vec3 g = q * 62.0;
+      float busy = smoothstep(0.45, 0.65, noise3(q * 9.0));
+      float town = step(0.55, noise3(floor(g) * 0.73)) * busy * smoothstep(0.62, 0.25, length(fract(g) - 0.5));
+      float share = noise3(floor(g * 0.2) * 1.7 + 3.0);
+      lit += pal(share) * town * dark * (0.15 + 1.4 * band(share));
+    }
     float rim = pow(1.0 + dot(n, rd), 3.0);
     lit += mix(uLow.rgb, uMid.rgb, 0.4) * rim * (0.15 + light) * 1.1 * uGlow;
     // Northern lights near the edge of the day, following the bass.
-    float veil = noise(vec2(atan(q.x, q.z) * 7.0 + uTime * 0.15, q.y * 3.0));
+    float veil = day < 0.25 ? noise(vec2(atan(q.x, q.z) * 7.0 + uTime * 0.15, q.y * 3.0)) : 0.0;
     lit += uMid.rgb * smoothstep(0.55, 0.8, veil) * smoothstep(0.25, -0.1, day) * rim * uSlow.x * 1.6;
     colour = lit;
   } else {

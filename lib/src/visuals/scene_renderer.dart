@@ -135,6 +135,7 @@ class SceneRenderer {
   void dispose() {
     image?.dispose();
     image = null;
+    _overlay?.dispose();
     _shader.dispose();
   }
 }

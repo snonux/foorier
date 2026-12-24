@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/providers.dart';
+import '../visuals/frame_governor.dart';
+import '../visuals/frame_pacer.dart';
 import '../visuals/palette.dart';
 import '../visuals/scene.dart';
 import '../visuals/scene_renderer.dart';
@@ -239,13 +241,13 @@ class LivePreview extends ConsumerStatefulWidget {
   ConsumerState<LivePreview> createState() => _LivePreviewState();
 }
 
-class _LivePreviewState extends ConsumerState<LivePreview> with SingleTickerProviderStateMixin {
+class _LivePreviewState extends ConsumerState<LivePreview> {
   static const _size = Size(400, 225);
   final VisualInputs _inputs = VisualInputs();
   final ValueNotifier<int> _frame = ValueNotifier(0);
-  late final Ticker _ticker = createTicker(_tick);
+  late final FramePacer _pacer = FramePacer(_tick, refreshGap: () => 1 / math.max(_refreshRate, 20));
   SceneRenderer? _renderer;
-  Duration _last = Duration.zero;
+  Duration? _last;
 
   @override
   void initState() {
@@ -259,14 +261,17 @@ class _LivePreviewState extends ConsumerState<LivePreview> with SingleTickerProv
     final program = await ref.read(shaderLibraryProvider).load(widget.scene);
     if (!mounted) return;
     _renderer = SceneRenderer(widget.scene, program, seed: 0.37);
-    await _ticker.start();
+    _pacer.start();
   }
 
-  void _tick(Duration elapsed) {
-    if (!ref.read(windowProvider).canDraw) return;
-    final dt = (elapsed - _last).inMicroseconds / 1e6;
-    if (dt < 1 / 70) return;
-    _last = elapsed;
+  double get _refreshRate => View.of(context).display.refreshRate;
+
+  double _tick(Duration now) {
+    if (!ref.read(windowProvider).canDraw) return 0.05;
+    final last = _last, wanted = frameGap(_refreshRate);
+    final dt = last == null ? wanted : (now - last).inMicroseconds / 1e6;
+    if (dt < wanted * 0.8) return 0;
+    _last = now;
     final state = ref.read(visualizerProvider), engine = ref.read(audioEngineProvider);
     final step = dt.clamp(0.0, 0.1);
     engine.advance(step);
@@ -276,19 +281,21 @@ class _LivePreviewState extends ConsumerState<LivePreview> with SingleTickerProv
       ..upload({widget.scene.history});
     _renderer!.render(_inputs, palettes[state.palette], state.looks[widget.scene.id] ?? widget.scene.look, _size, step);
     _frame.value++;
+    return wanted;
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _pacer.dispose();
     _renderer?.dispose();
     _inputs.dispose();
     _frame.dispose();
     super.dispose();
   }
 
+  // A layer of its own, or every tile would be painted again with each frame.
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _PreviewPainter(this));
+  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(painter: _PreviewPainter(this)));
 }
 
 class _PreviewPainter extends CustomPainter {

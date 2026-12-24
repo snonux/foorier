@@ -11,7 +11,7 @@ import 'scene_overlay.dart';
 
 /// Left against right, turned by 45 degrees: mono is a vertical line, wide
 /// stereo a cloud. The phosphor shader below makes the trace linger.
-class XyScope implements SceneOverlay {
+class XyScope extends SceneOverlay {
   final Float32List _points = Float32List(waveCount * 2);
 
   @override

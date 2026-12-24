@@ -20,7 +20,10 @@ class SyntheticSong {
   ];
   static const _lead = [76, 72, 74, 69, 72, 76, 79, 74, 76, 81, 79, 76, 74, 72, 71, 67];
 
-  static double _hz(num note) => 440 * math.pow(2, (note - 69) / 12).toDouble();
+  static final Float64List _pitches = Float64List.fromList([
+    for (var note = 0; note < 128; note++) 440 * math.pow(2, (note - 69) / 12).toDouble(),
+  ]);
+  static double _hz(int note) => _pitches[note];
 
   /// The next [frames] stereo samples, interleaved.
   Float32List next(int frames) {

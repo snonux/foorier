@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/providers.dart';
 import '../state/visualizer_state.dart';
 import 'frame_governor.dart';
+import 'frame_pacer.dart';
 import 'palette.dart';
 import 'scene.dart';
 import 'scene_renderer.dart';
@@ -32,7 +32,7 @@ class VisualizerView extends ConsumerStatefulWidget {
   ConsumerState<VisualizerView> createState() => _VisualizerViewState();
 }
 
-class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTickerProviderStateMixin {
+class _VisualizerViewState extends ConsumerState<VisualizerView> {
   static const double _fadeSeconds = 0.7;
 
   /// The longest side drawn, in pixels. Laptop graphics cannot fill 2560x1600
@@ -46,9 +46,10 @@ class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTick
 
   /// What each scene turned out to manage, so coming back starts right.
   final Map<String, FrameGovernor> _governors = {};
-  late final Ticker _ticker = createTicker(_tick);
+  late final FramePacer _pacer = FramePacer(_tick, refreshGap: () => 1 / math.max(_refreshRate, 20));
 
-  Duration _lastDraw = Duration.zero;
+  /// When the last frame was drawn; null at the start and after a rest.
+  Duration? _lastDraw;
   Palette? _palette;
   int _turn = -1;
   double _fade = 1;
@@ -59,31 +60,41 @@ class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTick
   @override
   void initState() {
     super.initState();
-    unawaited(_ticker.start());
+    _pacer.start();
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _pacer.dispose();
     _picture.dispose();
     _inputs.dispose();
     super.dispose();
   }
 
-  double get _wantedGap => frameGap(View.of(context).display.refreshRate);
+  double get _refreshRate => View.of(context).display.refreshRate;
 
-  void _tick(Duration elapsed) {
-    if (!ref.read(windowProvider).canDraw) return;
+  /// The picture stands still, or the gallery covers it and draws its own.
+  static bool _still(VisualizerState state) => state.frozen || state.panel == Panel.gallery;
+
+  /// Draws a frame if one is due; the answer is when to come back, in seconds.
+  double _tick(Duration now) {
+    if (!ref.read(windowProvider).canDraw) return 0.05;
     final state = ref.read(visualizerProvider);
-    final gap = (elapsed - _lastDraw).inMicroseconds / 1e6;
     final engine = ref.read(audioEngineProvider), resting = engine.frame.silentFor > 20;
     // Nobody misses frames while nothing plays.
-    final wanted = resting ? 1 / 30 : _wantedGap;
-    if (gap < wanted * 0.8) return;
-    _lastDraw = elapsed;
+    final wanted = resting ? 1 / 30 : frameGap(_refreshRate);
+    final last = _lastDraw ?? now, gap = (now - last).inMicroseconds / 1e6;
+    // The first time only starts the clock: nothing is laid out yet, so there is
+    // no size to draw at.
+    _lastDraw ??= now;
+    if (gap < wanted * 0.8 && !_still(state)) return 0;
     _keepAwake(!state.frozen && engine.frame.silentFor < 60);
-    // The gallery draws its own preview and feeds the sound along.
-    if (state.frozen || state.panel == Panel.gallery) return;
+    // The gallery feeds the sound along. build() ends the wait when this does.
+    if (_still(state)) {
+      _lastDraw = null;
+      return 1;
+    }
+    _lastDraw = now;
 
     // After a pause, go on rather than jump ahead.
     final dt = math.min(gap, 0.1);
@@ -94,6 +105,7 @@ class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTick
     ref.read(visualizerProvider.notifier).onFrame(engine.frame, dt);
     _draw(ref.read(visualizerProvider), dt);
     if (!resting) _measure(gap, wanted);
+    return wanted;
   }
 
   void _draw(VisualizerState state, double dt) {
@@ -164,7 +176,13 @@ class _VisualizerViewState extends ConsumerState<VisualizerView> with SingleTick
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _PicturePainter(_picture), size: Size.infinite);
+  Widget build(BuildContext context) {
+    ref.listen(visualizerProvider.select(_still), (_, _) => _pacer.wake());
+    // A layer of its own, or the panels over it would be painted again each frame.
+    return RepaintBoundary(
+      child: CustomPaint(painter: _PicturePainter(_picture), size: Size.infinite),
+    );
+  }
 }
 
 /// The live scenes: the current one, and during a fade the one before.
@@ -204,9 +222,12 @@ class _PicturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawColor(const Color(0xff000000), BlendMode.src);
-    paintSceneImage(canvas, size, picture.outgoing?.image, 1);
     final t = picture.fade;
+    // Once faded in, the scene covers everything: nothing to fill first.
+    if (t < 1 || picture.current?.image == null) {
+      canvas.drawColor(const Color(0xff000000), BlendMode.src);
+      paintSceneImage(canvas, size, picture.outgoing?.image, 1);
+    }
     paintSceneImage(canvas, size, picture.current?.image, t * t * (3 - 2 * t));
   }
 

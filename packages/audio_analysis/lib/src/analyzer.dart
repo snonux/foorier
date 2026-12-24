@@ -31,9 +31,13 @@ class AudioAnalyzer {
   static const double _splitHz = 500;
 
   final Float32List _mono = Float32List(4096), _left = Float32List(4096), _right = Float32List(4096);
+  static const int _ringMask = 4096 - 1;
   int _head = 0, _pending = 0;
 
-  final Float64List _edges = Float64List(bandCount + 1);
+  /// Hops of nothing but zeros in a row.
+  int _emptyHops = 0;
+
+  late final List<_BandPlan> _plan;
   final Float64List _raw = Float64List(bandCount), _memory = Float64List(bandCount);
   final Float64List _fall = Float64List(bandCount), _last = Float64List(bandCount);
   final Float64List _peakSpeed = Float64List(bandCount), _notes = Float64List(12);
@@ -44,9 +48,11 @@ class AudioAnalyzer {
   late final BeatTracker _beats = BeatTracker(sampleRate / hop);
 
   void _planBands() {
-    for (var i = 0; i <= bandCount; i++) {
-      _edges[i] = lowHz * math.pow(highHz / lowHz, i / bandCount);
-    }
+    double edge(int i) => lowHz * math.pow(highHz / lowHz, i / bandCount);
+    _plan = [
+      for (var b = 0; b < bandCount; b++)
+        _BandPlan(edge(b), edge(b + 1), edge(b + 1) < _splitHz ? _long : _short, sampleRate),
+    ];
   }
 
   /// Adds interleaved left/right samples in -1..1.
@@ -56,7 +62,7 @@ class AudioAnalyzer {
       _left[_head] = l;
       _right[_head] = r;
       _mono[_head] = (l + r) * 0.5;
-      _head = (_head + 1) % _mono.length;
+      _head = (_head + 1) & _ringMask;
       if (++_pending == hop) {
         _pending = 0;
         _analyseHop();
@@ -68,8 +74,13 @@ class AudioAnalyzer {
   /// get rid of it. Beyond full scale a sound card clips as well.
   static double _sane(double sample) {
     if (sample.isNaN) return 0;
-    if (sample > 1) return 1;
-    return sample < -1 ? -1 : sample;
+    return _clipped(sample);
+  }
+
+  /// clamp(), which is a slow call for numbers in a loop.
+  static double _clipped(double v) {
+    if (v > 1) return 1;
+    return v < -1 ? -1 : v;
   }
 
   /// Tells the analyzer that [seconds] passed without any sound arriving, so
@@ -84,8 +95,7 @@ class AudioAnalyzer {
     final dt = dtHop / sampleRate;
     final loud = _levels(dt);
     frame.silentFor = loud > _silence ? 0 : frame.silentFor + dt;
-    _long.run(_mono, _head);
-    _short.run(_mono, _head);
+    _transform();
     _readBands();
     final onset = _onset();
     _smoothBands(dt, loud > _silence);
@@ -100,17 +110,30 @@ class AudioAnalyzer {
       ..tempo = _beats.tempo;
   }
 
+  /// An idle output is all zeros, for hours perhaps. Once they fill the buffer
+  /// the answer is known.
+  void _transform() {
+    if (_emptyHops * hop < _mono.length) {
+      _long.run(_mono, _head);
+      _short.run(_mono, _head);
+    } else {
+      _long.clear();
+      _short.clear();
+    }
+  }
+
   /// Channel loudness; returns the hop's peak sample.
   double _levels(double dt) {
     var sumL = 0.0, sumR = 0.0, maxL = 0.0, maxR = 0.0;
     for (var i = 1; i <= hop; i++) {
-      final at = (_head - i + _mono.length) % _mono.length;
-      final l = _left[at], r = _right[at];
+      final at = (_head - i) & _ringMask;
+      final l = _left[at], r = _right[at], absL = l.abs(), absR = r.abs();
       sumL += l * l;
       sumR += r * r;
-      maxL = math.max(maxL, l.abs());
-      maxR = math.max(maxR, r.abs());
+      if (absL > maxL) maxL = absL;
+      if (absR > maxR) maxR = absR;
     }
+    _emptyHops = maxL == 0 && maxR == 0 ? _emptyHops + 1 : 0;
     // A VU needle takes about 300 ms to settle; the peak bars jump up at once
     // and fall over about two seconds.
     final needle = 1 - math.exp(-dt / 0.1);
@@ -130,29 +153,21 @@ class AudioAnalyzer {
 
   void _readBands() {
     for (var b = 0; b < bandCount; b++) {
-      final low = _edges[b], high = _edges[b + 1];
-      final fft = high < _splitHz ? _long : _short;
-      final perBin = sampleRate / fft.size;
-      final from = low / perBin, to = high / perBin;
+      final plan = _plan[b], magnitudes = plan.fft.magnitudes, first = plan.first, last = plan.last;
       double value;
-      if (to - from < 1.5) {
-        // Narrower than a bin or so: interpolate, or neighbouring bass bars
-        // would move as one block.
-        final centre = (from + to) / 2, i = centre.floor();
-        final t = centre - i;
-        value = fft.magnitudes[i] * (1 - t) + fft.magnitudes[i + 1] * t;
+      if (plan.narrow) {
+        value = magnitudes[first] * (1 - plan.blend) + magnitudes[first + 1] * plan.blend;
       } else {
         var peak = 0.0, sum = 0.0;
-        final first = from.floor(), last = math.min(to.ceil(), fft.magnitudes.length);
         for (var i = first; i < last; i++) {
-          sum += fft.magnitudes[i];
-          peak = math.max(peak, fft.magnitudes[i]);
+          final m = magnitudes[i];
+          sum += m;
+          if (m > peak) peak = m;
         }
         value = 0.5 * peak + 0.5 * sum / (last - first);
       }
-      // Music falls off towards high notes; lift them so all bars take part.
       // The square root tames the range between quiet and loud.
-      _raw[b] = math.sqrt(value * math.pow((low + high) / 2 / 200, 0.65));
+      _raw[b] = math.sqrt(value * plan.lift);
     }
   }
 
@@ -243,6 +258,7 @@ class AudioAnalyzer {
     // overtones.
     for (var i = (130 / perBin).ceil(); i < 2000 / perBin; i++) {
       final m = _long.magnitudes[i];
+      if (m == 0) continue;
       // Only spectral peaks count, or a loud note would smear onto its
       // neighbours.
       if (m < _long.magnitudes[i - 1] || m < _long.magnitudes[i + 1]) continue;
@@ -267,8 +283,8 @@ class AudioAnalyzer {
     const span = waveCount * 2; // Every second sample: about 21 ms at 48 kHz.
     var start = _head - span;
     for (var back = 0; back < 1200; back++) {
-      final at = (_head - span - back + 2 * _mono.length) % _mono.length;
-      final next = (at + 1) % _mono.length;
+      final at = (_head - span - back) & _ringMask;
+      final next = (at + 1) & _ringMask;
       if (_mono[at] <= 0 && _mono[next] > 0) {
         start = at;
         break;
@@ -276,13 +292,41 @@ class AudioAnalyzer {
     }
     var peak = 0.0;
     for (var i = 0; i < waveCount; i++) {
-      final at = (start + i * 2 + 2 * _mono.length) % _mono.length;
-      frame.left[i] = (_left[at] * _waveGain).clamp(-1.0, 1.0);
-      frame.right[i] = (_right[at] * _waveGain).clamp(-1.0, 1.0);
-      peak = math.max(peak, math.max(_left[at].abs(), _right[at].abs()));
+      final at = (start + i * 2) & _ringMask;
+      final l = _left[at], r = _right[at], absL = l.abs(), absR = r.abs();
+      frame.left[i] = _clipped(l * _waveGain);
+      frame.right[i] = _clipped(r * _waveGain);
+      if (absL > peak) peak = absL;
+      if (absR > peak) peak = absR;
     }
     if (peak < _silence) return;
     final wanted = (0.85 / peak).clamp(0.5, 20.0);
     _waveGain += (wanted - _waveGain) * (wanted < _waveGain ? 0.2 : dt * 0.6);
   }
+}
+
+/// Where one band finds its bins; the same for every hop, so worked out once.
+class _BandPlan {
+  factory _BandPlan(double low, double high, Fft fft, int sampleRate) {
+    final perBin = sampleRate / fft.size, from = low / perBin, to = high / perBin;
+    // Music falls off towards high notes; lift them so all bars take part.
+    final lift = math.pow((low + high) / 2 / 200, 0.65).toDouble();
+    if (to - from < 1.5) {
+      // Narrower than a bin or so: interpolate, or neighbouring bass bars
+      // would move as one block.
+      final centre = (from + to) / 2, i = centre.floor();
+      return _BandPlan._(fft, i, i + 1, centre - i, lift, narrow: true);
+    }
+    return _BandPlan._(fft, from.floor(), math.min(to.ceil(), fft.magnitudes.length), 0, lift, narrow: false);
+  }
+
+  const _BandPlan._(this.fft, this.first, this.last, this.blend, this.lift, {required this.narrow});
+
+  final Fft fft;
+
+  /// The bins from [first] up to [last]; a [narrow] band blends [first] with the
+  /// one after it.
+  final int first, last;
+  final double blend, lift;
+  final bool narrow;
 }

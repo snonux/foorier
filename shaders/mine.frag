@@ -43,7 +43,7 @@ void main() {
     float d = walls(q.xy - path(q.z).xy, q.z) * 0.85;
     if (d < 0.002 * t || t > 26.0) break;
     // Light from the lamps hangs in the dusty air.
-    gathered += d * exp(-abs(fract(q.z * 0.25) - 0.5) * 18.0) * exp(-t * 0.16);
+    gathered += d * exp(-abs(fract(q.z * 0.25) - 0.5) * 18.0 - t * 0.16);
     t += d;
   }
   vec3 q = ro + rd * t;
@@ -51,7 +51,8 @@ void main() {
   float here = mine(q);
   vec3 n = normalize(vec3(mine(q + e.xyy) - here, mine(q + e.yxy) - here, mine(q + e.yyx) - here));
   vec2 local = q.xy - path(q.z).xy;
-  float rockiness = noise(vec2(atan(local.y, local.x) * 6.0, q.z * 3.0)) * 0.6 + 0.4 * noise(vec2(atan(local.y, local.x) * 17.0, q.z * 9.0));
+  float around = atan(local.y, local.x);
+  float rockiness = noise(vec2(around * 6.0, q.z * 3.0)) * 0.6 + 0.4 * noise(vec2(around * 17.0, q.z * 9.0));
   float part = floor(q.z * 0.25);
   vec3 hue = pal(hash(part + uSeed * 10.0));
   float v = band(hash(part * 1.7 + 3.0));

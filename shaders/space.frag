@@ -11,10 +11,13 @@ void main() {
   float fold = fbm(n + 1.4 * fbm(n * 1.3 + uTime * 0.015));
   float cloud = smoothstep(0.35, 0.85, fold);
   vec3 colour = uDark.rgb * 0.22;
-  colour += pal(fbm(n * 1.7 + 7.0) * 1.5 - 0.2) * cloud * cloud * (0.35 + 0.35 * uSlow.x) * uGlow;
-  colour += uHigh.rgb * pow(cloud, 6.0) * 0.35 * uSlow.y;
+  if (cloud > 0.0) {
+    colour += pal(fbm(n * 1.7 + 7.0) * 1.5 - 0.2) * cloud * cloud * (0.35 + 0.35 * uSlow.x) * uGlow;
+    colour += uHigh.rgb * pow(cloud, 6.0) * 0.35 * uSlow.y;
+  }
 
   // Star layers at growing depth, streaking a little when we go fast.
+  vec2 out1 = normalize(p + 1e-4);
   for (int i = 0; i < 7; i++) {
     float k = float(i);
     float depth = fract(k / 7.0 - uFlight * 0.10);
@@ -22,12 +25,12 @@ void main() {
     vec2 q = p * scale + k * 17.3 + floor(k / 7.0 - uFlight * 0.10) * 5.1;
     vec2 cell = floor(q);
     float h = hash2(cell + k * 3.0);
+    if (h < 0.62) continue; // No star in this cell.
     vec2 at = fract(q) - 0.5 - 0.35 * (vec2(hash2(cell + 5.0), hash2(cell + 9.0)) * 2.0 - 1.0);
-    vec2 out1 = normalize(p + 1e-4);
     float along = dot(at, out1), across = dot(at, vec2(-out1.y, out1.x));
     float streak = length(vec2(along / (1.0 + 2.5 * uNow.w * (1.0 - depth)), across));
     float near = smoothstep(1.0, 0.6, depth) * smoothstep(0.0, 0.15, depth);
-    float bright = step(0.62, h) * near * (0.5 + 0.9 * band(fract(h * 9.0)));
+    float bright = near * (0.5 + 0.9 * band(fract(h * 9.0)));
     colour += mix(vec3(1.0), pal(fract(h * 5.0)), 0.5) * bright * 0.0022 * scale / (streak * streak * 40.0 + 0.004 * scale);
   }
 

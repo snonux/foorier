@@ -22,19 +22,11 @@ class DiscoCamera {
   final Size size;
   final Vec3 eye;
   late final Vec3 _forward, _right, _up;
-
-  double depth(Vec3 p) => (p - eye).dot(_forward);
-
-  Offset project(Vec3 p) {
-    final v = p - eye;
-    final scale = _zoom / math.max(v.dot(_forward), 0.05) * size.shortestSide / 2;
-    return Offset(size.width / 2 + v.dot(_right) * scale, size.height / 2 - v.dot(_up) * scale);
-  }
 }
 
 /// Low-poly people dancing in time with the tracked tempo. Real polygons, flat
 /// shaded and sorted back to front, which costs the GPU next to nothing.
-class Dancers implements SceneOverlay {
+class Dancers extends SceneOverlay {
   final _mesh = _Mesh();
 
   @override
@@ -135,16 +127,48 @@ class _Person {
   final Color skin, hair;
 }
 
-/// Triangles collected for one draw call.
+/// Triangles collected for one draw call. A crowd is some two thousand of them,
+/// sixty times a second, so they live in flat lists that are kept from frame to
+/// frame rather than in an object each.
 class _Mesh {
-  late DiscoCamera _camera;
-  late Vec3 _light;
-  final List<_Triangle> _triangles = [];
+  late Vec3 _eye, _light, _forward, _right, _up;
+  double _middleX = 0, _middleY = 0, _zoom = 1;
+
+  // The corners of the body part being added: in the room, and on screen with
+  // their distance from the camera.
+  static const int _mostCorners = 64;
+  final Float64List _x = Float64List(_mostCorners), _y = Float64List(_mostCorners), _z = Float64List(_mostCorners);
+  final Float64List _screenX = Float64List(_mostCorners), _screenY = Float64List(_mostCorners);
+  final Float64List _depth = Float64List(_mostCorners);
+  int _corners = 0;
+
+  // The triangles seen: six screen coordinates, a colour and a sorting key each.
+  Float32List _points = Float32List(6 * 2048);
+  Int32List _colors = Int32List(2048);
+  Uint16List _keys = Uint16List(2048);
+  int _count = 0;
 
   void begin(DiscoCamera camera, Vec3 light) {
-    _camera = camera;
+    _eye = camera.eye;
+    _forward = camera._forward;
+    _right = camera._right;
+    _up = camera._up;
+    _middleX = camera.size.width / 2;
+    _middleY = camera.size.height / 2;
+    _zoom = DiscoCamera._zoom * camera.size.shortestSide / 2;
     _light = light;
-    _triangles.clear();
+    _count = 0;
+  }
+
+  void _corner(double x, double y, double z) {
+    final i = _corners++, dx = x - _eye.x, dy = y - _eye.y, dz = z - _eye.z;
+    final depth = dx * _forward.x + dy * _forward.y + dz * _forward.z, scale = _zoom / math.max(depth, 0.05);
+    _x[i] = x;
+    _y[i] = y;
+    _z[i] = z;
+    _depth[i] = depth;
+    _screenX[i] = _middleX + (dx * _right.x + dy * _right.y + dz * _right.z) * scale;
+    _screenY[i] = _middleY - (dx * _up.x + dy * _up.y + dz * _up.z) * scale;
   }
 
   /// A tapered prism from [a] to [b]. Only a [closed] one gets end faces: the
@@ -161,37 +185,76 @@ class _Mesh {
   }) {
     final axis = (b - a).normalized;
     final side = axis.cross(axis.y.abs() > 0.9 ? const Vec3(0, 0, 1) : const Vec3(0, 1, 0)).normalized;
-    final other = axis.cross(side), inside = (a + b) * 0.5;
-    var a0 = a + side * from, b0 = b + side * to;
-    for (var i = 1; i <= sides; i++) {
-      final angle = i / sides * 2 * math.pi;
-      final out = side * math.cos(angle) + other * math.sin(angle);
-      final a1 = a + out * from, b1 = b + out * to;
+    final other = axis.cross(side), inside = (a + b) * 0.5, circle = _circles[sides]!;
+    _corners = 0;
+    for (var i = 0; i < sides; i++) {
+      final c = circle[2 * i], s = circle[2 * i + 1];
+      final x = side.x * c + other.x * s, y = side.y * c + other.y * s, z = side.z * c + other.z * s;
+      _corner(a.x + x * from, a.y + y * from, a.z + z * from);
+      _corner(b.x + x * to, b.y + y * to, b.z + z * to);
+    }
+    if (closed) {
+      _corner(a.x, a.y, a.z);
+      _corner(b.x, b.y, b.z);
+    }
+    for (var i = 0; i < sides; i++) {
+      final a0 = 2 * i, b0 = a0 + 1, a1 = i + 1 == sides ? 0 : a0 + 2, b1 = a1 + 1;
       _add(a0, a1, b1, inside, color, light);
       _add(a0, b1, b0, inside, color, light);
       if (closed) {
-        _add(a, a0, a1, inside, color, light);
-        _add(b, b0, b1, inside, color, light);
+        _add(2 * sides, a0, a1, inside, color, light);
+        _add(2 * sides + 1, b0, b1, inside, color, light);
       }
-      a0 = a1;
-      b0 = b1;
     }
   }
 
+  /// Cosine and sine of the corners of each prism used.
+  static final Map<int, Float64List> _circles = {
+    for (final sides in const [4, 5, 6, 8])
+      sides: Float64List.fromList([
+        for (var i = 0; i < sides; i++) ...[math.cos(i / sides * 2 * math.pi), math.sin(i / sides * 2 * math.pi)],
+      ]),
+  };
+
+  static const int _headRings = 4, _headSides = 7;
+
+  /// The corners of a head of radius 1 that looks along +z, ring by ring.
+  static final List<Vec3> _head = [
+    for (var ring = 0; ring <= _headRings; ring++)
+      for (var i = 0; i < _headSides; i++) _headCorner(ring / _headRings * math.pi, i / _headSides * 2 * math.pi),
+  ];
+  static Vec3 _headCorner(double v, double h) =>
+      Vec3(math.sin(v) * math.sin(h) * 0.86, math.cos(v) * 1.12, math.sin(v) * math.cos(h));
+
+  /// The four corners of a facet of [_head].
+  static (int, int, int, int) _facet(int ring, int i) {
+    final row = ring * _headSides, next = (i + 1) % _headSides;
+    return (row + i, row + next, row + _headSides + i, row + _headSides + next);
+  }
+
+  /// Which facets are hair: the top and the back, further down if it is long.
+  static List<bool> _hairOf({required bool long}) => [
+    for (var ring = 0; ring < _headRings; ring++)
+      for (var i = 0; i < _headSides; i++) _isHair(_facet(ring, i), long: long),
+  ];
+  static bool _isHair((int, int, int, int) facet, {required bool long}) {
+    final middle = (_head[facet.$1] + _head[facet.$2] + _head[facet.$3] + _head[facet.$4]) * 0.25;
+    return middle.y > 0.5 || middle.z < (middle.y > -0.3 || long ? 0.1 : -2);
+  }
+
+  static final List<bool> _longHair = _hairOf(long: true), _shortHair = _hairOf(long: false);
+
   /// A faceted ball: hair on top and at the back, a face in front.
   void addHead(Vec3 centre, double turn, double radius, Color skin, Color hair, double light, {required bool long}) {
-    const rings = 4, sides = 7;
-    Vec3 corner(int ring, int i) {
-      final v = ring / rings * math.pi, h = i / sides * 2 * math.pi;
-      final p = Vec3(math.sin(v) * math.sin(h) * 0.86, math.cos(v) * 1.12, math.sin(v) * math.cos(h));
-      return centre + p.rotatedY(turn) * radius;
+    final cos = math.cos(turn) * radius, sin = math.sin(turn) * radius, isHair = long ? _longHair : _shortHair;
+    _corners = 0;
+    for (final p in _head) {
+      _corner(centre.x + p.x * cos + p.z * sin, centre.y + p.y * radius, centre.z + p.z * cos - p.x * sin);
     }
-
-    for (var ring = 0; ring < rings; ring++) {
-      for (var i = 0; i < sides; i++) {
-        final a = corner(ring, i), b = corner(ring, i + 1), c = corner(ring + 1, i), d = corner(ring + 1, i + 1);
-        final middle = (((a + b + c + d) * 0.25) - centre).rotatedY(-turn) * (1 / radius);
-        final color = middle.y > 0.5 || middle.z < (middle.y > -0.3 || long ? 0.1 : -2) ? hair : skin;
+    for (var ring = 0; ring < _headRings; ring++) {
+      for (var i = 0; i < _headSides; i++) {
+        final (a, b, c, d) = _facet(ring, i);
+        final color = isHair[ring * _headSides + i] ? hair : skin;
         _add(a, b, d, centre, color, light);
         _add(a, d, c, centre, color, light);
       }
@@ -202,44 +265,80 @@ class _Mesh {
     }
   }
 
-  void _add(Vec3 a, Vec3 b, Vec3 c, Vec3 inside, Color color, double light) {
-    var normal = (b - a).cross(c - a);
-    final centre = (a + b + c) * (1 / 3);
-    if (normal.dot(centre - inside) < 0) normal = normal * -1;
+  /// Adds the triangle between three corners, if it can be seen.
+  void _add(int a, int b, int c, Vec3 inside, Color color, double light) {
+    final ax = _x[a], ay = _y[a], az = _z[a];
+    final ux = _x[b] - ax, uy = _y[b] - ay, uz = _z[b] - az, vx = _x[c] - ax, vy = _y[c] - ay, vz = _z[c] - az;
+    var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    final x = ax + (ux + vx) / 3, y = ay + (uy + vy) / 3, z = az + (uz + vz) / 3;
+    if (nx * (x - inside.x) + ny * (y - inside.y) + nz * (z - inside.z) < 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
     // Facing away: the front of the same body hides it.
-    if (normal.dot(centre - _camera.eye) >= 0) return;
-    final depth = _camera.depth(centre);
+    if (nx * (x - _eye.x) + ny * (y - _eye.y) + nz * (z - _eye.z) >= 0) return;
+    final depth = (_depth[a] + _depth[b] + _depth[c]) / 3;
     if (depth < 0.4) return;
-    final n = normal.normalized;
-    final shade = light * (0.36 + 0.68 * math.max(0, n.dot(_light))) * math.exp(-math.max(0, depth - 5) * 0.05);
-    final flat = Color.from(
-      alpha: 1,
-      red: math.min(1, color.r * shade),
-      green: math.min(1, color.g * shade),
-      blue: math.min(1, color.b * shade),
-    );
-    _triangles.add(_Triangle(_camera.project(a), _camera.project(b), _camera.project(c), depth, flat.toARGB32()));
+    final facing = (nx * _light.x + ny * _light.y + nz * _light.z) / math.sqrt(nx * nx + ny * ny + nz * nz);
+    final shade = light * (0.36 + 0.68 * math.max(0.0, facing)) * math.exp(-math.max(0.0, depth - 5) * 0.05);
+    if (_count == _colors.length) _grow();
+    final i = _count++, at = 6 * i;
+    _points[at] = _screenX[a];
+    _points[at + 1] = _screenY[a];
+    _points[at + 2] = _screenX[b];
+    _points[at + 3] = _screenY[b];
+    _points[at + 4] = _screenX[c];
+    _points[at + 5] = _screenY[c];
+    _colors[i] = 0xff000000 | _byte(color.r * shade) << 16 | _byte(color.g * shade) << 8 | _byte(color.b * shade);
+    // The furthest first. The room is less than 16 deep; steps are 0.25 mm.
+    _keys[i] = 65535 - math.min(65535, (depth * 4096).toInt());
+  }
+
+  static int _byte(double v) => v >= 1 ? 255 : (v * 255 + 0.5).toInt();
+
+  void _grow() {
+    final more = 2 * _count;
+    _points = Float32List(6 * more)..setAll(0, _points);
+    _colors = Int32List(more)..setAll(0, _colors);
+    _keys = Uint16List(more)..setAll(0, _keys);
   }
 
   void draw(Canvas canvas) {
-    if (_triangles.isEmpty) return;
-    _triangles.sort((a, b) => b.depth.compareTo(a.depth));
-    final positions = Float32List(_triangles.length * 6), colors = Int32List(_triangles.length * 3);
-    for (var i = 0; i < _triangles.length; i++) {
-      final t = _triangles[i];
-      positions.setAll(6 * i, [t.a.dx, t.a.dy, t.b.dx, t.b.dy, t.c.dx, t.c.dy]);
-      colors.fillRange(3 * i, 3 * i + 3, t.color);
+    if (_count == 0) return;
+    final order = _sorted(), positions = Float32List(_count * 6), colors = Int32List(_count * 3);
+    for (var i = 0; i < _count; i++) {
+      final from = 6 * order[i], to = 6 * i, color = _colors[order[i]];
+      for (var k = 0; k < 6; k++) {
+        positions[to + k] = _points[from + k];
+      }
+      colors[3 * i] = colors[3 * i + 1] = colors[3 * i + 2] = color;
     }
     final vertices = Vertices.raw(VertexMode.triangles, positions, colors: colors);
     canvas.drawVertices(vertices, BlendMode.dst, Paint());
     vertices.dispose();
   }
-}
 
-class _Triangle {
-  const _Triangle(this.a, this.b, this.c, this.depth, this.color);
-
-  final Offset a, b, c;
-  final double depth;
-  final int color;
+  /// The triangles by their keys: a radix sort, a byte at a time. Several times
+  /// faster than sort() with a function that compares two.
+  Uint32List _sorted() {
+    var from = Uint32List(_count), to = Uint32List(_count);
+    for (var i = 0; i < _count; i++) {
+      from[i] = i;
+    }
+    for (final shift in const [0, 8]) {
+      final starts = Uint32List(257);
+      for (var i = 0; i < _count; i++) {
+        starts[(_keys[i] >> shift & 255) + 1]++;
+      }
+      for (var b = 0; b < 256; b++) {
+        starts[b + 1] += starts[b];
+      }
+      for (var i = 0; i < _count; i++) {
+        to[starts[_keys[from[i]] >> shift & 255]++] = from[i];
+      }
+      (from, to) = (to, from);
+    }
+    return from;
+  }
 }
