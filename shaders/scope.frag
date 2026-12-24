@@ -11,9 +11,11 @@ vec2 trace(vec2 p, float wide, float row, float offset) {
   float best = 10.0, bright = 1.0;
   float x = p.x / wide * 0.5 + 0.5, pitch = 1.0 / 220.0;
   float at = floor(x / pitch);
+  // Each piece starts where the last one ended.
+  float x0 = (at - 3.0) * pitch;
+  vec2 a = vec2((x0 * 2.0 - 1.0) * wide, wave(x0, row) * 0.62 + offset);
   for (int i = -3; i <= 3; i++) {
-    float x0 = (at + float(i)) * pitch, x1 = x0 + pitch;
-    vec2 a = vec2((x0 * 2.0 - 1.0) * wide, wave(x0, row) * 0.62 + offset);
+    float x1 = (at + float(i + 1)) * pitch;
     vec2 b = vec2((x1 * 2.0 - 1.0) * wide, wave(x1, row) * 0.62 + offset);
     vec2 pa = p - a, ba = b - a;
     float d = length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
@@ -21,6 +23,7 @@ vec2 trace(vec2 p, float wide, float row, float offset) {
       best = d;
       bright = clamp(4.0 * ba.x / length(ba), 0.12, 1.0);
     }
+    a = b;
   }
   return vec2(best, bright);
 }

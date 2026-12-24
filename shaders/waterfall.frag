@@ -16,17 +16,17 @@ void main() {
     float scale = 1.0 / (1.0 + depth * 1.5);
     float x = (uv.x - 0.5) / (0.95 * scale) + 0.5;
     float ground = 0.08 + 0.72 * (1.0 - scale) / 0.6;
-    float inRow = step(0.0, x) * step(x, 1.0);
+    if (x < 0.0 || x > 1.0) continue;
     float h = past(x, k * spacing) * 0.36 * scale * smoothstep(0.0, 0.06, x) * smoothstep(1.0, 0.94, x);
     float d = uv.y - ground - h;
-    float line = smoothstep(px * 2.4, 0.0, abs(d)) * inRow;
+    float line = smoothstep(px * 2.4, 0.0, abs(d));
     vec3 hue = pal(mix(h * 3.0 / scale, x, step(0.5, uVariant)));
     float fade = 1.0 - depth * 0.75;
-    if (d < 0.0 && inRow > 0.5) {
+    if (d < 0.0) {
       colour = mix(uDark.rgb * 0.3, hue * 0.35, exp(d * 22.0)) * fade + hue * line * fade * 1.3;
       break;
     }
-    colour += hue * (line * 1.3 + 0.0012 * uGlow / (abs(d) + 0.004) * inRow) * fade;
+    colour += hue * (line * 1.3 + 0.0012 * uGlow / (abs(d) + 0.004)) * fade;
   }
   show(colour);
 }

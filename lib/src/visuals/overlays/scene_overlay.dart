@@ -8,4 +8,7 @@ import '../visual_inputs.dart';
 /// polygons are cheap for a canvas and costly for a fragment shader.
 abstract class SceneOverlay {
   void paint(Canvas canvas, Size size, VisualInputs inputs, Palette palette, Look look, double dt);
+
+  /// Gives back what it keeps between frames.
+  void dispose() {}
 }

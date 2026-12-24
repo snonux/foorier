@@ -16,11 +16,13 @@ void main() {
   float around = atan(rd.x, rd.z);
   vec3 colour = uDark.rgb * 0.30 + uLow.rgb * 0.10 * exp(-abs(rd.y) * 5.0);
   // A wall of tall equaliser columns all around the room.
-  float columns = floor(mix(40.0, 96.0, uDetail)), slot = fract(around / (2.0 * PI)) * columns;
-  float share = abs(fract(floor(slot) / columns * 4.0) * 2.0 - 1.0);
-  float high = band(share) * 0.34;
-  float col = smoothstep(0.12, 0.2, fract(slot)) * smoothstep(0.88, 0.8, fract(slot));
-  colour += pal(share) * col * smoothstep(high, high - 0.01, rd.y + 0.04) * smoothstep(-0.12, 0.0, rd.y) * 0.42;
+  if (rd.y > -0.12) {
+    float columns = floor(mix(40.0, 96.0, uDetail)), slot = fract(around / (2.0 * PI)) * columns;
+    float share = abs(fract(floor(slot) / columns * 4.0) * 2.0 - 1.0);
+    float high = band(share) * 0.34;
+    float col = smoothstep(0.12, 0.2, fract(slot)) * smoothstep(0.88, 0.8, fract(slot));
+    colour += pal(share) * col * smoothstep(high, high - 0.01, rd.y + 0.04) * smoothstep(-0.12, 0.0, rd.y) * 0.42;
+  }
 
   if (rd.y < 0.0) {
     float t = -eye.y / rd.y;

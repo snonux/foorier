@@ -35,6 +35,22 @@ void main() {
     expect(fft.magnitudes[32], closeTo(0.5, 0.01));
   });
 
+  test('the FFT agrees with the plain sum it stands for', () {
+    const size = 64, head = 17;
+    final random = math.Random(3),
+        ring = Float32List.fromList([for (var i = 0; i < size; i++) random.nextDouble() - 0.5]);
+    final fft = Fft(size)..run(ring, head);
+    for (var k = 0; k < size ~/ 2; k++) {
+      var re = 0.0, im = 0.0;
+      for (var i = 0; i < size; i++) {
+        final v = ring[(head + i) % size] * (0.5 - 0.5 * math.cos(2 * math.pi * i / size));
+        re += v * math.cos(2 * math.pi * k * i / size);
+        im -= v * math.sin(2 * math.pi * k * i / size);
+      }
+      expect(fft.magnitudes[k], closeTo(math.sqrt(re * re + im * im) * 4 / size, 1e-9), reason: 'bin $k');
+    }
+  });
+
   test('a sine sweep moves through the bands from low to high', () {
     for (final hz in [60.0, 110.0, 220.0, 440.0, 1000.0, 3000.0, 9000.0]) {
       final a = AudioAnalyzer()..add(sine(hz, 0.6));

@@ -22,7 +22,8 @@ void main() {
   float d = abs(r - 0.38 - 0.05 * uSlow.x - w * 0.22);
   vec3 hue = pal(0.5 + 0.5 * sin(uTime * 0.31 + at * 6.28));
   colour += hue * (smoothstep(0.012, 0.0, d) * 0.65 + 0.0012 / (d + 0.01));
-  float spark = band(fract(at * 2.0)) * smoothstep(0.03, 0.0, abs(r - 0.12 - 0.2 * band(fract(at * 2.0))));
+  float v = band(fract(at * 2.0));
+  float spark = v * smoothstep(0.03, 0.0, abs(r - 0.12 - 0.2 * v));
   colour += uHigh.rgb * spark * 0.16;
   showRaw(colour + uDark.rgb * 0.02);
 }

@@ -266,6 +266,21 @@ void main() {
     await settle(tester);
   });
 
+  testWidgets('a frozen picture asks for no frames, and moves again at once', (tester) async {
+    await open(tester);
+    await key(tester, LogicalKeyboardKey.space);
+    await tester.pump(const Duration(seconds: 3)); // The notice has faded.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.binding.hasScheduledFrame, false);
+    await key(tester, LogicalKeyboardKey.space);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 17));
+    expect(tester.binding.hasScheduledFrame, true);
+    await settle(tester);
+  });
+
   testWidgets('a refused permission is explained and does not stop the app', (tester) async {
     await open(tester);
     await type(tester, 's');

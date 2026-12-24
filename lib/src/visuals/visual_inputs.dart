@@ -28,6 +28,16 @@ class VisualInputs {
   final timeHistory = SpectrumHistory(rowsPerUnit: 40);
   final flightHistory = SpectrumHistory(rowsPerUnit: 12);
 
+  // Where each texel of the spectrum row lies between two bands. The same every
+  // frame, so worked out once: band() for 512 texels took a quarter of a
+  // millisecond.
+  static final Uint8List _texelBand = Uint8List.fromList([
+    for (var i = 0; i < 512; i++) math.min(i * (bandCount - 1) ~/ 511, bandCount - 2),
+  ]);
+  static final Float64List _texelPart = Float64List.fromList([
+    for (var i = 0; i < 512; i++) i / 511 * (bandCount - 1) - _texelBand[i],
+  ]);
+
   ui.Image? get audioTexture => _audio.image;
 
   double get pulse => frame.pulse * motion;
@@ -58,19 +68,18 @@ class VisualInputs {
 
   /// Uploads the audio texture. Call once a frame, after [advance].
   void upload(Set<HistoryKind> histories) {
-    final bytes = _audio.bytes;
+    final bytes = _audio.bytes, bands = frame.bands, peaks = frame.peaks;
     for (var i = 0; i < 512; i++) {
-      final at = i / 511 * (bandCount - 1), b = math.min(at.floor(), bandCount - 2), t = at - b;
-      final peak = frame.peaks[b] + (frame.peaks[b + 1] - frame.peaks[b]) * t;
-      bytes[4 * i] = _byte(band(i / 511));
-      bytes[4 * i + 1] = _byte(peak * sensitivity);
+      final b = _texelBand[i], t = _texelPart[i], eased = t * t * (3 - 2 * t); // As band() does.
+      bytes[4 * i] = _byte((bands[b] + (bands[b + 1] - bands[b]) * eased) * sensitivity);
+      bytes[4 * i + 1] = _byte((peaks[b] + (peaks[b + 1] - peaks[b]) * t) * sensitivity);
       bytes[4 * i + 2] = _byte(frame.chroma[i * 12 ~/ 512]);
       _putWave(bytes, 512 + i, frame.left[i]);
       _putWave(bytes, 1024 + i, frame.right[i]);
     }
     _audio.upload();
-    if (histories.contains(HistoryKind.time)) timeHistory.texture.upload();
-    if (histories.contains(HistoryKind.flight)) flightHistory.texture.upload();
+    if (histories.contains(HistoryKind.time)) timeHistory.upload();
+    if (histories.contains(HistoryKind.flight)) flightHistory.upload();
   }
 
   SpectrumHistory? historyFor(HistoryKind kind) => switch (kind) {
@@ -81,12 +90,14 @@ class VisualInputs {
 
   /// Two bytes, high then low: see waveTexel() in common.glsl.
   void _putWave(Uint8List bytes, int texel, double value) {
-    final v = (((value * sensitivity).clamp(-1.0, 1.0) + 1) / 2 * 65535).round();
+    final loud = value * sensitivity, clipped = loud > 1 ? 1.0 : (loud < -1 ? -1.0 : loud);
+    final v = ((clipped + 1) / 2 * 65535 + 0.5).toInt();
     bytes[4 * texel] = v >> 8;
     bytes[4 * texel + 1] = v & 255;
   }
 
-  static int _byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
+  /// Without clamp() and round(), which are slow calls for a loop like this.
+  static int _byte(double v) => v <= 0 ? 0 : (v >= 1 ? 255 : (v * 255 + 0.5).toInt());
 
   void dispose() {
     _audio.dispose();
@@ -105,6 +116,9 @@ class SpectrumHistory {
   final double rowsPerUnit;
   final DataTexture texture = DataTexture(bandCount, rows);
 
+  /// Whether rows came since the last [upload].
+  bool _changed = true;
+
   /// Progress towards the next row, 0..1, so scrolling is smooth between rows.
   double progress = 0;
 
@@ -118,8 +132,15 @@ class SpectrumHistory {
     progress -= progress.floor();
   }
 
+  /// Sends the rows to the GPU, but only when there is a new one: most frames
+  /// add none, and the flight's history grows by just a few a second.
+  void upload() {
+    if (_changed && texture.upload()) _changed = false;
+  }
+
   void _push(VisualInputs inputs) {
     const rowBytes = bandCount * 4;
+    _changed = true;
     final bytes = texture.bytes;
     bytes.setRange(rowBytes, bytes.length, bytes);
     for (var b = 0; b < bandCount; b++) {
@@ -146,22 +167,24 @@ class DataTexture {
   static bool _immediate = true;
   bool _busy = false, _disposed = false;
 
-  void upload() {
+  /// False if the one before is still on its way, so this one was left out.
+  bool upload() {
     if (_immediate) {
       try {
         _replace(ui.decodeImageFromPixelsSync(bytes, width, height, ui.PixelFormat.rgba8888));
-        return;
+        return true;
       } catch (_) {
         // dart:ui throws a plain string here, "not implemented on Skia".
         _immediate = false;
       }
     }
-    if (_busy) return;
+    if (_busy) return false;
     _busy = true;
     ui.decodeImageFromPixels(Uint8List.fromList(bytes), width, height, ui.PixelFormat.rgba8888, (image) {
       _busy = false;
       _disposed ? image.dispose() : _replace(image);
     });
+    return true;
   }
 
   void _replace(ui.Image next) {

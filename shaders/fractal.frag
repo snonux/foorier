@@ -2,23 +2,32 @@
 // An endless folded structure, opening and closing with the bass.
 #include "common.glsl"
 
-float gKept;
+// How strongly each fold turns inside out; the same for the whole picture.
+float gFold;
 float shape(vec3 p) {
-  p = mod(p + 1.0, 2.0) - 1.0;
-  float scale = 1.0, trap = 10.0;
-  float fold = 1.12 + 0.12 * uVariant + 0.03 * uSlow.x;
+  float scale = 1.0;
+  for (int i = 0; i < 6; i++) {
+    p = -1.0 + 2.0 * fract(0.5 * p + 0.5);
+    float k = gFold / max(dot(p, p), 0.02);
+    p *= k;
+    scale *= k;
+  }
+  return 0.25 * abs(p.y) / scale;
+}
+// How near the folds came to the middle, which gives the colour. Only the
+// surface needs it, not every step on the way there.
+float nearest(vec3 p) {
+  float trap = 10.0;
   for (int i = 0; i < 6; i++) {
     p = -1.0 + 2.0 * fract(0.5 * p + 0.5);
     float r2 = dot(p, p);
     trap = min(trap, r2);
-    float k = fold / max(r2, 0.02);
-    p *= k;
-    scale *= k;
+    p *= gFold / max(r2, 0.02);
   }
-  gKept = trap;
-  return 0.25 * abs(p.y) / scale;
+  return trap;
 }
 void main() {
+  gFold = 1.12 + 0.12 * uVariant + 0.03 * uSlow.x;
   vec2 p = centred();
   float z = uFlight * 0.16;
   p *= rot(uTime * 0.05);
@@ -35,9 +44,7 @@ void main() {
     steps += 1.0;
   }
   vec3 q = ro + rd * t;
-  float kept = 0.0;
-  float here = shape(q);
-  kept = gKept;
+  float here = shape(q), kept = nearest(q);
   vec2 e = vec2(0.0015 * (1.0 + t), 0.0);
   vec3 n = normalize(vec3(shape(q + e.xyy) - here, shape(q + e.yxy) - here, shape(q + e.yyx) - here) + 1e-6);
   float at = clamp(sqrt(kept) * mix(0.9, 1.7, uDetail), 0.0, 1.0);

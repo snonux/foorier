@@ -9,7 +9,7 @@ import 'scene_overlay.dart';
 
 /// Particles thrown up by the bands: bass in the middle, treble at the sides,
 /// with gravity and trails from the phosphor shader.
-class Fountain implements SceneOverlay {
+class Fountain extends SceneOverlay {
   static const int _count = 700, _tints = 6;
 
   // Position and speed in shares of the screen's height; life in seconds.
@@ -18,6 +18,9 @@ class Fountain implements SceneOverlay {
   final Float32List _life = Float32List(_count);
   final Uint8List _tint = Uint8List(_count);
   final math.Random _random = math.Random();
+
+  /// The live particles of one tint, as drawRawPoints takes them.
+  final Float32List _points = Float32List(_count * 2);
   int _next = 0;
   double _owed = 0;
 
@@ -63,15 +66,14 @@ class Fountain implements SceneOverlay {
     // Narrow screens squeeze the spread so the outer jets stay visible.
     final spread = math.min(size.height, size.width * 0.8);
     for (var tint = 0; tint < _tints; tint++) {
-      final points = <double>[];
+      var used = 0;
       for (var i = 0; i < _count; i++) {
         if (_life[i] <= 0 || _tint[i] != tint) continue;
-        points
-          ..add(size.width / 2 + _x[i] * spread)
-          ..add(size.height * (1 - _y[i]));
+        _points[used++] = size.width / 2 + _x[i] * spread;
+        _points[used++] = size.height * (1 - _y[i]);
       }
-      if (points.isEmpty) continue;
-      final raw = Float32List.fromList(points), color = palette.at(tint / (_tints - 1));
+      if (used == 0) continue;
+      final raw = Float32List.sublistView(_points, 0, used), color = palette.at(tint / (_tints - 1));
       void dots(double width, double alpha) => canvas.drawRawPoints(
         PointMode.points,
         raw,
